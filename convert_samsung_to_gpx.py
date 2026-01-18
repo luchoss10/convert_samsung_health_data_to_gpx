@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Conversor de datos de Samsung Health a formato GPX para Garmin Connect.
-Soporta la estructura de exportación actual de Samsung Health.
+Samsung Health data to GPX converter for Garmin Connect.
+Supports the current Samsung Health export folder structure.
 """
 
 import json
@@ -14,36 +14,34 @@ ISO_DATE_TIME_FORMAT = '%Y-%m-%dT%H:%M:%SZ'
 
 
 def unix_ms_to_datetime(unix_ms):
-    """Convierte timestamp Unix en milisegundos a datetime."""
+    """Convert Unix timestamp in milliseconds to datetime."""
     return datetime.utcfromtimestamp(unix_ms / 1000)
 
 
 def unix_ms_to_iso(unix_ms):
-    """Convierte timestamp Unix en milisegundos a formato ISO."""
+    """Convert Unix timestamp in milliseconds to ISO format."""
     dt = unix_ms_to_datetime(unix_ms)
     return dt.strftime(ISO_DATE_TIME_FORMAT)
 
 
-def get_exercise_type_name(exercise_type):
-    """Convierte el código de tipo de ejercicio a nombre legible."""
+    """Convert exercise type code to readable name."""
     exercise_types = {
-        1001: "Caminar",
-        1002: "Correr", 
-        11007: "Correr",
-        13001: "Caminar",
-        14001: "Ciclismo",
-        15001: "Ciclismo",
-        9002: "Gimnasio",
-        10001: "Natación",
-        0: "Otro",
+        1001: "Walking",
+        1002: "Running", 
+        11007: "Running",
+        13001: "Walking",
+        14001: "Cycling",
+        15001: "Cycling",
+        9002: "Gym",
+        10001: "Swimming",
+        0: "Other",
     }
-    return exercise_types.get(exercise_type, f"Ejercicio_{exercise_type}")
+    return exercise_types.get(exercise_type, f"Activity_{exercise_type}")
 
 
-def find_json_files(base_path):
     """
-    Busca todos los archivos JSON de ejercicios con datos de ubicación.
-    Retorna un diccionario con UUID como clave y lista de archivos como valor.
+    Find all JSON files for activities with location data.
+    Returns a dictionary with UUID as key and file list as value.
     """
     exercises = {}
     exercise_path = Path(base_path) / "jsons" / "com.samsung.shealth.exercise"
@@ -52,13 +50,13 @@ def find_json_files(base_path):
         print(f"❌ No se encontró la carpeta de ejercicios en: {exercise_path}")
         return exercises
     
-    # Buscar en todas las subcarpetas (0-9, a-f)
+    # Search all subfolders (0-9, a-f)
     for subdir in exercise_path.iterdir():
         if subdir.is_dir():
             for file in subdir.iterdir():
                 if file.suffix == '.json':
-                    # Extraer UUID del nombre del archivo
-                    # Formato: UUID.tipo_de_dato.json
+                    # Extract UUID from filename
+                    # Format: UUID.data_type.json
                     parts = file.stem.split('.')
                     if len(parts) >= 2:
                         uuid = parts[0]
@@ -71,13 +69,12 @@ def find_json_files(base_path):
     return exercises
 
 
-def merge_data(live_data, location_data):
     """
-    Combina datos de live_data y location_data basándose en start_time.
+    Merge live_data and location_data based on start_time.
     """
     merged = {}
     
-    # Procesar location_data primero (tiene lat/lon)
+    # Process location_data first (has lat/lon)
     for point in location_data:
         if 'start_time' in point:
             st = point['start_time']
@@ -85,20 +82,20 @@ def merge_data(live_data, location_data):
                 merged[st] = {}
             merged[st].update(point)
     
-    # Agregar datos de live_data (heart_rate, cadence, etc.)
+    # Add live_data (heart_rate, cadence, etc.)
     for point in live_data:
         if 'start_time' in point:
             st = point['start_time']
-            # Solo agregar a puntos que ya tienen ubicación
-            # o crear nuevos si tienen datos útiles
+            # Only add to points that already have location
+            # or create new if useful data
             if st not in merged:
                 merged[st] = {}
-            # No sobrescribir lat/lon si ya existen
+            # Do not overwrite lat/lon if already present
             for key, value in point.items():
                 if key not in merged[st] or key not in ['latitude', 'longitude']:
                     merged[st][key] = value
     
-    # Ordenar por tiempo y filtrar solo puntos con ubicación
+    # Sort by time and filter only points with location
     sorted_times = sorted(merged.keys())
     result = []
     for t in sorted_times:
@@ -108,9 +105,8 @@ def merge_data(live_data, location_data):
     return result
 
 
-def create_gpx(data, exercise_name, start_time_str):
     """
-    Crea contenido GPX a partir de los datos de ejercicio.
+    Create GPX content from activity data.
     """
     lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
@@ -140,11 +136,11 @@ def create_gpx(data, exercise_name, start_time_str):
         lines.append(f'<trkpt lat="{lat}" lon="{lon}">')
         lines.append(f'<time>{time_str}</time>')
         
-        # Elevación
+        # Elevation
         if point.get('altitude'):
             lines.append(f'<ele>{point["altitude"]}</ele>')
         
-        # Extensiones (frecuencia cardíaca, cadencia)
+        # Extensions (heart rate, cadence)
         extensions = []
         if point.get('heart_rate'):
             extensions.append(f'<gpxtpx:hr>{int(point["heart_rate"])}</gpxtpx:hr>')
@@ -172,97 +168,97 @@ def create_gpx(data, exercise_name, start_time_str):
 
 def main():
     if len(sys.argv) < 2:
-        print("Uso: python3 convert_samsung_to_gpx.py /ruta/a/carpeta/samsung_health")
-        print("\nEjemplo:")
-        print("  python3 convert_samsung_to_gpx.py ./samsunghealth_jolvylml_20260117191180")
+        print("Usage: python3 convert_samsung_to_gpx.py /path/to/samsung_health_folder")
+        print("\nExample:")
+        print("  python3 convert_samsung_to_gpx.py ./samsunghealth_user_20260117191180")
         sys.exit(1)
-    
+
     base_path = sys.argv[1]
-    
+
     if not os.path.exists(base_path):
-        print(f"❌ La carpeta no existe: {base_path}")
+        print(f"❌ Folder does not exist: {base_path}")
         sys.exit(2)
-    
-    # Crear carpeta de salida
+
+    # Create output folder
     output_dir = Path("output_gpx")
     output_dir.mkdir(exist_ok=True)
-    
-    print(f"📂 Buscando ejercicios en: {base_path}")
+
+    print(f"📂 Searching for activities in: {base_path}")
     exercises = find_json_files(base_path)
-    
+
     if not exercises:
-        print("❌ No se encontraron archivos de ejercicio.")
+        print("❌ No exercise files found.")
         sys.exit(3)
-    
-    print(f"📋 Se encontraron {len(exercises)} ejercicios")
-    
+
+    print(f"📋 Found {len(exercises)} activities")
+
     converted = 0
     skipped_no_location = 0
     skipped_small = 0
     errors = 0
-    
+
     for uuid, files in exercises.items():
-        # Buscar archivo de ubicación
+        # Find location file
         location_file = None
         live_file = None
-        
+
         for file_type, file_path in files.items():
             if 'location_data' in file_type and 'internal' not in file_type:
                 location_file = file_path
             elif 'live_data' in file_type and 'internal' not in file_type:
                 live_file = file_path
-        
+
         if not location_file:
             skipped_no_location += 1
             continue
-        
+
         try:
-            # Cargar datos de ubicación
+            # Load location data
             with open(location_file, 'r') as f:
                 location_data = json.load(f)
-            
+
             if not location_data or len(location_data) < 5:
                 skipped_small += 1
                 continue
-            
-            # Cargar datos de live (heart rate, etc.)
+
+            # Load live data (heart rate, etc.)
             live_data = []
             if live_file and live_file.exists():
                 with open(live_file, 'r') as f:
                     live_data = json.load(f)
-            
-            # Combinar datos
+
+            # Merge data
             merged_data = merge_data(live_data, location_data)
-            
+
             if len(merged_data) < 5:
                 skipped_small += 1
                 continue
-            
-            # Obtener tiempo de inicio
+
+            # Get start time
             start_time = merged_data[0]['start_time']
             start_dt = unix_ms_to_datetime(start_time)
-            
-            # Crear nombre de archivo
+
+            # Create file name
             date_str = start_dt.strftime('%Y-%m-%d_%H%M')
-            exercise_name = f"Ejercicio {date_str}"
-            
-            # Generar GPX
+            exercise_name = f"Activity {date_str}"
+
+            # Generate GPX
             gpx_content, points = create_gpx(merged_data, exercise_name, unix_ms_to_iso(start_time))
-            
-            # Guardar archivo
+
+            # Save file
             output_file = output_dir / f"{date_str}_{uuid[:8]}.gpx"
             with open(output_file, 'w') as f:
                 f.write(gpx_content)
-            
-            print(f"✅ Convertido: {output_file.name} ({points} puntos)")
+
+            print(f"✅ Converted: {output_file.name} ({points} points)")
             converted += 1
-            
+
         except Exception as e:
-            print(f"❌ Error procesando {uuid}: {e}")
+            print(f"❌ Error processing {uuid}: {e}")
             errors += 1
-    
+
     print("\n" + "="*50)
-    print("📊 Resumen:")
+    print("📊 Summary:")
     print(f"   ✅ Converted: {converted}")
     print(f"   ⏭️  No GPS: {skipped_no_location}")
     print(f"   📏 Too small: {skipped_small}")
